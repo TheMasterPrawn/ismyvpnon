@@ -58,7 +58,8 @@ I want a script that checks if a game is run, ask me questions about the state o
 
 ### Implemented
 
-- While running, gamewatch shows a round game controller icon in the system tray (a controller, not a V, so it isn't confused with Proton VPN's icon): green = watching, red = a game is running with the VPN on, grey = paused. Hovering shows the current state.
+- While running, gamewatch shows an original fiery eye whose pupil is an Ethernet (RJ45) socket in the system tray (an eye, not a V, so it isn't confused with Proton VPN's icon): amber = watching, red = a game is running with the VPN on, grey = paused. Hovering shows the current state.
+- The eye is drawn in code; `gamewatch -ExportIcon` saves it as `ismyvpnon.ico`, which the installer uses for the Start menu and sign-in shortcuts. The .ico is generated, not stored in the repo.
 - Right-click menu: **Watching for games** (untick to pause, tick to resume), **Show test banner**, **Start when I sign in** (adds or removes the startup shortcut), **Exit**.
 - `-Stop` and **Exit** close the watcher gracefully through a named signal, so the tray icon and any banner go with it. Older watchers without the signal are closed by force.
 - Starting a second copy shows a notification that it is already running, then exits.

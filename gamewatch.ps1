@@ -40,6 +40,9 @@
     Stop a running gamewatch, and any banner it is showing. It still starts
     at your next sign-in unless you also use -UninstallStartup.
 
+.PARAMETER ExportIcon
+    Save the eye icon as ismyvpnon.ico next to this script, for shortcuts.
+
 .EXAMPLE
     ./gamewatch.ps1
 
@@ -62,7 +65,10 @@ param(
     [switch]$UninstallStartup,
 
     [Parameter(ParameterSetName = 'Stop')]
-    [switch]$Stop
+    [switch]$Stop,
+
+    [Parameter(ParameterSetName = 'Icon')]
+    [switch]$ExportIcon
 )
 
 $ErrorActionPreference = 'Stop'
@@ -75,6 +81,157 @@ $pwsh         = (Get-Process -Id $PID).Path
 # Named signals other copies of this script use to talk to the running watcher.
 $stopSignalName = 'Local\ismyvpnon-gamewatch-stop'
 $showSignalName = 'Local\ismyvpnon-gamewatch-show'
+$iconPath       = Join-Path $PSScriptRoot 'ismyvpnon.ico'
+
+#region The eye icon
+
+Add-Type -AssemblyName System.Drawing
+
+# Colours for each state: the eye's bright centre, its fiery edge, the dark rim, and the pupil.
+$eyePalettes = @{
+    Watching = @{ Centre = '#FFF3A0'; Edge = '#FF7A00'; Rim = '#5C1A00'; Pupil = '#140400' }   # amber: watching
+    Warning  = @{ Centre = '#FFB199'; Edge = '#E00000'; Rim = '#3D0000'; Pupil = '#0A0000' }   # red: VPN on while playing
+    Paused   = @{ Centre = '#E6E6E6'; Edge = '#8C8C8C'; Rim = '#3A3A3A'; Pupil = '#202020' }   # grey: paused
+}
+
+# Draw a fiery eye whose pupil is an Ethernet socket, size by size pixels.
+function New-EyeBitmap([int]$size, [string]$state) {
+    $p = $eyePalettes[$state]
+    $colour = { param($html, $alpha = 255) [System.Drawing.Color]::FromArgb($alpha, [System.Drawing.ColorTranslator]::FromHtml($html)) }
+    $s = [float]$size
+
+    $bitmap = [System.Drawing.Bitmap]::new($size, $size)
+    $g = [System.Drawing.Graphics]::FromImage($bitmap)
+    $g.SmoothingMode = 'AntiAlias'
+    $g.Clear([System.Drawing.Color]::Transparent)
+
+    # An almond-shaped eye across the middle of the square.
+    $almond = {
+        param([float]$inset, [float]$height)
+        $path = [System.Drawing.Drawing2D.GraphicsPath]::new()
+        $left = [System.Drawing.PointF]::new($inset, $s / 2)
+        $right = [System.Drawing.PointF]::new($s - $inset, $s / 2)
+        $top = $s / 2 - $height
+        $bottom = $s / 2 + $height
+        $path.AddBezier($left, [System.Drawing.PointF]::new($s * 0.3, $top), [System.Drawing.PointF]::new($s * 0.7, $top), $right)
+        $path.AddBezier($right, [System.Drawing.PointF]::new($s * 0.7, $bottom), [System.Drawing.PointF]::new($s * 0.3, $bottom), $left)
+        $path.CloseFigure()
+        $path
+    }
+
+    # Flames licking out all round the eye: uneven spikes, fading outwards.
+    $flames = [System.Drawing.Drawing2D.GraphicsPath]::new()
+    $points = [System.Collections.Generic.List[System.Drawing.PointF]]::new()
+    $reach = @(0.50, 0.40, 0.47, 0.36, 0.50, 0.42, 0.46, 0.37, 0.49, 0.41, 0.45, 0.36, 0.50, 0.40, 0.47, 0.38, 0.49, 0.42)
+    for ($i = 0; $i -lt 36; $i++) {
+        $angle = [Math]::PI * 2 * $i / 36
+        $radius = if ($i % 2) { $s * 0.34 } else { $s * $reach[($i / 2) % $reach.Count] }
+        $points.Add([System.Drawing.PointF]::new($s / 2 + $radius * [Math]::Cos($angle), $s / 2 + $radius * 0.95 * [Math]::Sin($angle)))
+    }
+    $flames.AddPolygon($points.ToArray())
+    $flameBrush = [System.Drawing.Drawing2D.PathGradientBrush]::new($flames)
+    $flameBrush.CenterColor = & $colour $p.Edge 255
+    $flameBrush.SurroundColors = @(& $colour $p.Edge 0)
+    $flameBrush.FocusScales = [System.Drawing.PointF]::new(0.55, 0.55)
+    $g.FillPath($flameBrush, $flames)
+
+    # Glow around the eye.
+    $glow = & $almond 0 ($s * 0.52)
+    $glowBrush = [System.Drawing.Drawing2D.PathGradientBrush]::new($glow)
+    $glowBrush.CenterColor = & $colour $p.Edge 200
+    $glowBrush.SurroundColors = @(& $colour $p.Edge 0)
+    $g.FillPath($glowBrush, $glow)
+
+    # The eye: bright in the middle, burning out to the edge, with a dark rim.
+    $eye = & $almond ($s * 0.04) ($s * 0.40)
+    $eyeBrush = [System.Drawing.Drawing2D.PathGradientBrush]::new($eye)
+    $eyeBrush.CenterColor = & $colour $p.Centre
+    $eyeBrush.SurroundColors = @(& $colour $p.Edge)
+    $eyeBrush.FocusScales = [System.Drawing.PointF]::new(0.15, 0.3)
+    $g.FillPath($eyeBrush, $eye)
+    $g.DrawPath([System.Drawing.Pen]::new((& $colour $p.Rim), [Math]::Max(1, $s / 24)), $eye)
+
+    # A darker round iris, burning brighter towards its middle.
+    $irisRadius = $s * 0.27
+    $iris = [System.Drawing.Drawing2D.GraphicsPath]::new()
+    $iris.AddEllipse($s / 2 - $irisRadius, $s / 2 - $irisRadius, $irisRadius * 2, $irisRadius * 2)
+    $irisBrush = [System.Drawing.Drawing2D.PathGradientBrush]::new($iris)
+    $irisBrush.CenterColor = & $colour $p.Edge
+    $irisBrush.SurroundColors = @(& $colour $p.Rim)
+    $g.SetClip($eye)   # keep the iris inside the eye
+    $g.FillPath($irisBrush, $iris)
+    $g.ResetClip()
+    $g.DrawPath([System.Drawing.Pen]::new((& $colour $p.Rim), [Math]::Max(1, $s / 24)), $eye)
+
+    # The pupil is an Ethernet socket, seen face-on: a square opening with the
+    # latch notch at the bottom and gold contacts along the top.
+    $socketWidth = [Math]::Max(5, [Math]::Round($s * 0.30))
+    $socketHeight = [Math]::Max(4, [Math]::Round($s * 0.22))
+    $notchWidth = [Math]::Max(2, [Math]::Round($s * 0.13))
+    $notchHeight = [Math]::Max(1, [Math]::Round($s * 0.07))
+    $left = [Math]::Round(($s - $socketWidth) / 2)
+    $top = [Math]::Round(($s - $socketHeight - $notchHeight) / 2)
+    $notchLeft = [Math]::Round(($s - $notchWidth) / 2)
+    $socket = [System.Drawing.Drawing2D.GraphicsPath]::new()
+    $socket.AddPolygon([System.Drawing.PointF[]]@(
+        [System.Drawing.PointF]::new($left, $top)
+        [System.Drawing.PointF]::new($left + $socketWidth, $top)
+        [System.Drawing.PointF]::new($left + $socketWidth, $top + $socketHeight)
+        [System.Drawing.PointF]::new($notchLeft + $notchWidth, $top + $socketHeight)
+        [System.Drawing.PointF]::new($notchLeft + $notchWidth, $top + $socketHeight + $notchHeight)
+        [System.Drawing.PointF]::new($notchLeft, $top + $socketHeight + $notchHeight)
+        [System.Drawing.PointF]::new($notchLeft, $top + $socketHeight)
+        [System.Drawing.PointF]::new($left, $top + $socketHeight)
+    ))
+    $g.FillPath([System.Drawing.SolidBrush]::new((& $colour $p.Pupil)), $socket)
+
+    # Eight contacts, once there's room to see them.
+    if ($size -ge 24) {
+        $pinColour = if ($state -eq 'Paused') { '#BDBDBD' } else { '#F2C14E' }
+        $pinPen = [System.Drawing.Pen]::new((& $colour $pinColour), [Math]::Max(1, $s / 64))
+        $pinGap = $socketWidth / 9
+        for ($pin = 1; $pin -le 8; $pin++) {
+            $x = $left + $pinGap * $pin
+            $g.DrawLine($pinPen, $x, $top + $socketHeight * 0.12, $x, $top + $socketHeight * 0.45)
+        }
+    }
+
+    $g.Dispose()
+    $bitmap
+}
+
+# The eye as .ico file bytes, holding every size Windows asks for.
+function New-EyeIco([string]$state, [int[]]$sizes = @(16, 20, 24, 32, 40, 48, 64, 256)) {
+    $images = [System.Collections.Generic.List[byte[]]]::new()
+    foreach ($size in $sizes) {
+        $stream = [IO.MemoryStream]::new()
+        (New-EyeBitmap $size $state).Save($stream, [System.Drawing.Imaging.ImageFormat]::Png)
+        $images.Add($stream.ToArray())
+    }
+    $out = [IO.MemoryStream]::new()
+    $writer = [IO.BinaryWriter]::new($out)
+    $writer.Write([uint16]0); $writer.Write([uint16]1); $writer.Write([uint16]$sizes.Count)   # icon file header
+    $offset = 6 + 16 * $sizes.Count
+    for ($i = 0; $i -lt $sizes.Count; $i++) {
+        $dimension = [byte]($sizes[$i] % 256)   # 0 means 256
+        $writer.Write($dimension); $writer.Write($dimension)
+        $writer.Write([byte]0); $writer.Write([byte]0)
+        $writer.Write([uint16]1); $writer.Write([uint16]32)
+        $writer.Write([uint32]$images[$i].Length); $writer.Write([uint32]$offset)
+        $offset += $images[$i].Length
+    }
+    foreach ($image in $images) { $writer.Write($image) }
+    $writer.Flush()
+    $out.ToArray()
+}
+
+if ($ExportIcon) {
+    [IO.File]::WriteAllBytes($iconPath, (New-EyeIco 'Watching'))
+    "Saved $iconPath"
+    return
+}
+
+#endregion
 
 #region Start at sign-in
 
@@ -87,6 +244,7 @@ function Install-Startup {
     $shortcut.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`""
     $shortcut.WorkingDirectory = $PSScriptRoot
     $shortcut.WindowStyle = 7   # minimized
+    if (Test-Path $iconPath) { $shortcut.IconLocation = "$iconPath,0" }
     $shortcut.Save()
 }
 
@@ -254,35 +412,13 @@ function Stop-Banner {
 
 #region Tray icon
 
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -AssemblyName System.Windows.Forms
 
-# Windows' built-in icon font has a game controller symbol; older systems get a plain "G".
-$installedFonts = [System.Drawing.Text.InstalledFontCollection]::new().Families.Name
-$iconFont = @('Segoe Fluent Icons', 'Segoe MDL2 Assets') | Where-Object { $_ -in $installedFonts } | Select-Object -First 1
-$iconGlyph = if ($iconFont) { [string][char]0xE7FC } else { 'G' }
-if (-not $iconFont) { $iconFont = 'Segoe UI' }
-
-# A round icon with a game controller, drawn in the given colour.
-function New-TrayIcon([string]$colour) {
-    $bitmap = [System.Drawing.Bitmap]::new(32, 32)
-    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-    $graphics.SmoothingMode = 'AntiAlias'
-    $graphics.TextRenderingHint = 'AntiAliasGridFit'
-    $graphics.Clear([System.Drawing.Color]::Transparent)
-    $graphics.FillEllipse([System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml($colour)), 0, 0, 32, 32)
-    $font = [System.Drawing.Font]::new($iconFont, 25, [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
-    $format = [System.Drawing.StringFormat]::new()
-    $format.Alignment = 'Center'
-    $format.LineAlignment = 'Center'
-    $graphics.DrawString($iconGlyph, $font, [System.Drawing.Brushes]::White, [System.Drawing.RectangleF]::new(0, 1, 32, 32), $format)
-    $graphics.Dispose()
-    [System.Drawing.Icon]::FromHandle($bitmap.GetHicon())
-}
-
-$icons = @{
-    Watching = New-TrayIcon '#2E7D32'   # green: watching, nothing wrong
-    Warning  = New-TrayIcon '#B00020'   # red: a game is running with the VPN on
-    Paused   = New-TrayIcon '#8A8A8A'   # grey: paused
+# The eye, sized for the tray at the current display scaling.
+$traySize = [System.Windows.Forms.SystemInformation]::SmallIconSize
+$icons = @{}
+foreach ($state in 'Watching', 'Warning', 'Paused') {
+    $icons[$state] = [System.Drawing.Icon]::new([IO.MemoryStream]::new((New-EyeIco $state)), $traySize)
 }
 
 $tray = [System.Windows.Forms.NotifyIcon]::new()
@@ -461,7 +597,7 @@ try {
 
         if ($stopSignal.WaitOne(0)) { Write-Log 'Asked to stop'; break }
         if ($showSignal.WaitOne(0)) {
-            $tray.ShowBalloonTip(5000, 'Is my VPN on?', 'Already running. Right-click the game controller icon in the system tray to pause or exit.', 'Info')
+            $tray.ShowBalloonTip(5000, 'Is my VPN on?', 'Already running. Right-click the eye icon in the system tray to pause or exit.', 'Info')
         }
 
         if ((Get-Date) -lt $nextCheck) {

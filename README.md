@@ -31,7 +31,7 @@ To update, run the same line again. Your settings are kept.
 
 ## After installing: the tray icon
 
-While it's running, a round **game controller** icon sits in the system tray, next to the clock.
+While it's running, a glowing, fiery **eye** keeps watch from the system tray (look closely: its pupil is an Ethernet socket), next to the clock. The same eye is the app's icon in the Start menu.
 
 **Can't see it?** Windows hides new tray icons at first. Click the **^** arrow next to the clock and it'll be there. To keep it always visible, drag it from there onto the taskbar, or turn it on in **Settings > Personalisation > Taskbar > Other system tray icons**.
 
@@ -39,9 +39,9 @@ The colour tells you what it's doing:
 
 | Icon | Meaning |
 | --- | --- |
-| Green | Watching for games. All good. |
-| Red | You're playing with the VPN on. |
-| Grey | Paused. It isn't watching. |
+| Amber eye | Watching for games. All good. |
+| Red eye | You're playing with the VPN on. |
+| Grey eye | Paused. It isn't watching. |
 
 Hover over it to see what it's doing. **Right-click** it for the menu:
 

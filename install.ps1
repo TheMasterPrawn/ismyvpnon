@@ -90,6 +90,8 @@ function New-StartMenuShortcut([string]$pwsh) {
     $shortcut.WorkingDirectory = $installDir
     $shortcut.WindowStyle = 7   # minimized
     $shortcut.Description = 'Warns you when you play a game with your VPN on'
+    $icon = Join-Path $installDir 'ismyvpnon.ico'
+    if (Test-Path $icon) { $shortcut.IconLocation = "$icon,0" }
     $shortcut.Save()
 }
 
@@ -158,6 +160,9 @@ foreach ($file in $files) {
     Unblock-File -LiteralPath $target
     Write-Done $file
 }
+# The eye icon for the Start menu, drawn by the watcher so it matches its tray icon.
+Invoke-GameWatch $pwsh '-ExportIcon'
+if (Test-Path (Join-Path $installDir 'ismyvpnon.ico')) { Write-Done 'ismyvpnon.ico' }
 
 # 3. PATH
 Write-Step 'Adding it to PATH'
@@ -182,7 +187,7 @@ Write-Host 'ismyvpnon is installed.' -ForegroundColor Green
 Write-Host ''
 Write-Host 'Start a game with your VPN on and a banner will warn you.'
 Write-Host ''
-Write-Host 'Look for the green game controller icon in the system tray, next to the clock. If you'
+Write-Host 'Look for the glowing eye icon in the system tray, next to the clock. If you'
 Write-Host 'can''t see it, click the ^ arrow. Right-click it to pause watching, show a test banner, or exit.'
 Write-Host 'After Exit, start it again from the Start menu: "Is my VPN on".'
 Write-Host ''
