@@ -104,6 +104,7 @@ param(
     [switch]$Silent,
 
     [Parameter(ParameterSetName = 'Banner')]
+    [Parameter(ParameterSetName = 'TestBanner')]
     [ValidateRange(1, 60)]
     [int]$IntervalSeconds = 3,
 
@@ -191,6 +192,56 @@ function Invoke-Alert {
     }
 }
 
+# Windows calls to tell whether another window covers the banner, and to move it
+# back on top without taking focus from the game.
+function Add-BannerZOrderType {
+    if ('IsMyVpnOn.BannerZOrder' -as [type]) { return }
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+namespace IsMyVpnOn {
+    public static class BannerZOrder {
+        [StructLayout(LayoutKind.Sequential)]
+        struct RECT { public int Left, Top, Right, Bottom; }
+
+        [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hWnd, uint cmd);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hWnd, IntPtr after,
+            int x, int y, int cx, int cy, uint flags);
+        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hWnd, int attribute,
+            out int value, int size);
+
+        const uint GW_HWNDPREV = 3;
+        const int DWMWA_CLOAKED = 14;
+        static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+        const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOACTIVATE = 0x10, SWP_NOOWNERZORDER = 0x200;
+
+        // True if a visible window above the banner overlaps it.
+        public static bool IsCovered(IntPtr banner) {
+            RECT me;
+            if (!GetWindowRect(banner, out me)) return false;
+            for (IntPtr w = GetWindow(banner, GW_HWNDPREV); w != IntPtr.Zero; w = GetWindow(w, GW_HWNDPREV)) {
+                if (!IsWindowVisible(w)) continue;
+                int cloaked;
+                if (DwmGetWindowAttribute(w, DWMWA_CLOAKED, out cloaked, 4) == 0 && cloaked != 0) continue;
+                RECT r;
+                if (!GetWindowRect(w, out r)) continue;
+                if (r.Left < me.Right && r.Right > me.Left && r.Top < me.Bottom && r.Bottom > me.Top) return true;
+            }
+            return false;
+        }
+
+        public static void MoveToTop(IntPtr banner) {
+            SetWindowPos(banner, HWND_TOPMOST, 0, 0, 0, 0,
+                SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        }
+    }
+}
+'@
+}
+
 function Show-VpnBanner($state) {
     Add-Type -AssemblyName PresentationFramework
 
@@ -227,6 +278,8 @@ function Show-VpnBanner($state) {
 
     $window.Show()
     if (-not $Silent) { Invoke-Alert }
+    $handle = [System.Windows.Interop.WindowInteropHelper]::new($window).Handle
+    Add-BannerZOrderType
 
     # Keep the banner drawing and clickable while checking the VPN now and then.
     $nextCheck = (Get-Date).AddSeconds($IntervalSeconds)
@@ -238,12 +291,17 @@ function Show-VpnBanner($state) {
         [System.Windows.Threading.Dispatcher]::PushFrame($frame)
         Start-Sleep -Milliseconds 50
 
-        if (-not $TestBanner -and (Get-Date) -ge $nextCheck) {
-            $state = Get-VpnState
-            if (-not $state.VpnOn) { break }
-            # Programs such as games can put themselves on top; take the top spot back.
-            $window.Topmost = $false
-            $window.Topmost = $true
+        if ((Get-Date) -ge $nextCheck) {
+            if (-not $TestBanner) {
+                $state = Get-VpnState
+                if (-not $state.VpnOn) { break }
+            }
+            # A game can put itself on top. Move the banner back only when something
+            # actually covers it: changing the window order can make a game flicker.
+            if ([IsMyVpnOn.BannerZOrder]::IsCovered($handle)) {
+                [IsMyVpnOn.BannerZOrder]::MoveToTop($handle)
+                Write-Verbose 'Banner was covered; moved it back on top'
+            }
             $nextCheck = (Get-Date).AddSeconds($IntervalSeconds)
         }
     }

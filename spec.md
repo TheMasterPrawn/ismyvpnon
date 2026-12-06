@@ -18,6 +18,7 @@ I use proton vpn, but this solution shoujld be generic enough that it can work w
 - `-Banner`: if the VPN is on, shows a red "VPN IS ON" banner at the top of the screen, over other windows, without taking focus from them.
 - A voice says "Your VPN is on, you lunatic!" using Windows text to speech. `-Say` changes the line, `-Voice` picks the voice (for example Hazel, David or Zira), `-Silent` turns sound off. If speech fails, a Windows sound file plays instead.
 - The banner rechecks the VPN every 3 seconds (`-IntervalSeconds`) and closes by itself when the VPN goes off (exit code 1), or when Dismiss is clicked (exit code 0).
+- To avoid making games flicker, the banner changes the window order only when another window actually covers it, and then moves back on top without taking focus.
 - `-Message` changes the banner text; `-TestBanner` shows the banner without the VPN being on.
 - Limitation: games in exclusive fullscreen draw over the banner, so only the voice is heard. Borderless or windowed mode shows it.
 
