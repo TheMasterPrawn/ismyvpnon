@@ -1,6 +1,6 @@
 # Is my VPN on?
 
-Forgot your VPN was on, and now every online match feels laggy? This tool stops that happening.
+Forgot your VPN was on, and now every online match feels laggy, perfect parry in SF Third Strike beyond your reach? This tool stops that happening.
 
 When you start a game with your VPN connected, a big red banner appears over the game and a voice tells you:
 
