@@ -32,11 +32,18 @@
 .PARAMETER UninstallStartup
     Stop starting gamewatch when you sign in.
 
+.PARAMETER Stop
+    Stop a running gamewatch, and any banner it is showing. It still starts
+    at your next sign-in unless you also use -UninstallStartup.
+
 .EXAMPLE
     ./gamewatch.ps1
 
 .EXAMPLE
     ./gamewatch.ps1 -InstallStartup
+
+.EXAMPLE
+    ./gamewatch.ps1 -Stop
 #>
 #Requires -Version 7
 [CmdletBinding(DefaultParameterSetName = 'Watch')]
@@ -48,7 +55,10 @@ param(
     [switch]$InstallStartup,
 
     [Parameter(ParameterSetName = 'Uninstall')]
-    [switch]$UninstallStartup
+    [switch]$UninstallStartup,
+
+    [Parameter(ParameterSetName = 'Stop')]
+    [switch]$Stop
 )
 
 $ErrorActionPreference = 'Stop'
@@ -77,6 +87,29 @@ if ($InstallStartup) {
 if ($UninstallStartup) {
     Remove-Item $shortcutPath -ErrorAction SilentlyContinue
     'gamewatch will no longer start when you sign in.'
+    return
+}
+
+#endregion
+
+#region Stop
+
+if ($Stop) {
+    $all = Get-CimInstance Win32_Process -Filter "Name = 'pwsh.exe'"
+    $watchers = @($all | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match 'gamewatch\.ps1' })
+    if (-not $watchers) {
+        'gamewatch is not running.'
+        return
+    }
+    # Banners the watchers started, so none is left on screen.
+    $banners = @($all | Where-Object { $_.ParentProcessId -in $watchers.ProcessId -and $_.CommandLine -match '-Banner' })
+    foreach ($process in $watchers + $banners) {
+        Stop-Process -Id $process.ProcessId -ErrorAction SilentlyContinue
+    }
+    'gamewatch stopped.'
+    if (Test-Path $shortcutPath) {
+        'It will start again when you sign in. To stop that too, run: ./gamewatch.ps1 -UninstallStartup'
+    }
     return
 }
 

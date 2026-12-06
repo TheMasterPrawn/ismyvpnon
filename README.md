@@ -38,6 +38,7 @@ Runs in the background and watches your Steam, Epic Games and GOG game folders. 
 ./gamewatch.ps1                    # start watching (Ctrl+C to stop)
 ./gamewatch.ps1 -ListFolders       # show which game folders are watched
 ./gamewatch.ps1 -InstallStartup    # start watching whenever you sign in
+./gamewatch.ps1 -Stop              # stop a running watcher
 ./gamewatch.ps1 -UninstallStartup  # stop starting at sign-in
 ```
 
