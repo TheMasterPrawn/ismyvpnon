@@ -63,7 +63,9 @@ $pwsh         = (Get-Process -Id $PID).Path
 if ($InstallStartup) {
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut($shortcutPath)
-    $shortcut.TargetPath = $pwsh
+    # Prefer pwsh from PATH: the running process's path can include a version
+    # number (Microsoft Store installs) that changes when PowerShell updates.
+    $shortcut.TargetPath = (Get-Command pwsh -ErrorAction SilentlyContinue).Source ?? $pwsh
     $shortcut.Arguments = "-NoProfile -WindowStyle Hidden -File `"$PSCommandPath`""
     $shortcut.WorkingDirectory = $PSScriptRoot
     $shortcut.WindowStyle = 7   # minimized
