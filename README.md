@@ -1,48 +1,82 @@
-# ismyvpnon
-Checks to see if my VPN is on when launching a game.
+# Is my VPN on?
 
-A VPN adds latency, which hurts most in online fighting games. These PowerShell 7 scripts for Windows warn you when a game is running with the VPN on.
+Forgot your VPN was on, and now every online match feels laggy? This tool stops that happening.
 
-## ismyvpnon.ps1
+When you start a game with your VPN connected, a big red banner appears over the game and a voice tells you:
 
-Checks whether your internet traffic is going through a VPN. It works with Proton VPN and other common VPN clients.
+> **"Your VPN is on, you lunatic!"**
 
-```powershell
-./ismyvpnon.ps1               # shows the result
-./ismyvpnon.ps1 -Quiet        # prints True or False
-./ismyvpnon.ps1 -Banner       # if the VPN is on, shows a banner and says so out loud
-./ismyvpnon.ps1 -TestBanner   # see what the banner looks like
-```
+Turn the VPN off and the banner disappears by itself. It's made with fighting games in mind, where a few extra milliseconds really matter, but it works for any game.
 
-The exit code is 0 when the VPN is on and 1 when it is off. If your VPN isn't detected, add its network adapter name with `-Pattern 'Name'`.
+It works with Proton VPN and most other VPNs (WireGuard, OpenVPN, NordVPN, Mullvad, work VPNs, and VPNs set up in Windows).
 
-### The banner
+## Install
 
-With `-Banner`, a red **VPN IS ON** banner appears at the top of the screen, over other windows, and a voice says "Your VPN is on, you lunatic!" It closes when you click Dismiss (exit code 0) or turn the VPN off (exit code 1).
-
-Change the banner's text with `-Message`, the spoken line with `-Say`, and the voice with `-Voice` (for example Hazel, David or Zira). Use `-Silent` for no sound.
-
-Use it before starting any program the VPN slows down, for example in a launcher script:
+Open **PowerShell** (press Start, type `PowerShell`, press Enter), paste this line and press Enter:
 
 ```powershell
-./ismyvpnon.ps1 -Banner -Message 'Tekken is starting. Turn the VPN off first.'
+irm https://raw.githubusercontent.com/TheMasterPrawn/ismyvpnon/main/install.ps1 | iex
 ```
 
-The banner shows over programs in windowed or borderless mode. A game in exclusive fullscreen draws over the banner, so you'll only hear the voice. Switch the game to borderless to see the banner.
+That's it. The installer:
 
-## gamewatch.ps1
+- checks you have PowerShell 7 and offers to install it if you don't
+- puts the tool in `%LOCALAPPDATA%\ismyvpnon`
+- starts it now, and every time you sign in to Windows
 
-Runs in the background and watches your Steam, Epic Games and GOG game folders. When a game starts with the VPN on, it shows the banner from `ismyvpnon.ps1`, naming the game. The banner closes when you turn the VPN off or close the game. Keep both scripts in the same folder.
+To update, run the same line again. Your settings are kept.
+
+**Needs:** Windows 10 or 11.
+
+## Try it
+
+Open a new **PowerShell 7** window (Start, type `pwsh`) and run:
 
 ```powershell
-./gamewatch.ps1                    # start watching (Ctrl+C to stop)
-./gamewatch.ps1 -ListFolders       # show which game folders are watched
-./gamewatch.ps1 -InstallStartup    # start watching whenever you sign in
-./gamewatch.ps1 -Stop              # stop a running watcher
-./gamewatch.ps1 -UninstallStartup  # stop starting at sign-in
+ismyvpnon -TestBanner
 ```
 
-To watch other folders or ignore a program, create `gamewatch.json` next to the script:
+You'll see the banner and hear the voice, whether or not your VPN is on. Click **Dismiss** to close it.
+
+## Using it
+
+There's nothing to do. Once installed, it quietly watches for games starting from your **Steam**, **Epic Games** and **GOG** libraries. If one starts while your VPN is on, you get the banner and voice.
+
+The banner goes away when you:
+
+- turn the VPN off,
+- close the game, or
+- click **Dismiss**. It then stays away until you next start a game, or turn the VPN off and on again.
+
+### Check your VPN yourself
+
+In PowerShell 7:
+
+```powershell
+ismyvpnon             # shows whether the VPN is on, and which connection
+ismyvpnon -Banner     # shows the banner if the VPN is on
+```
+
+### Use it with other programs
+
+Put this in a shortcut or script before starting anything a VPN slows down:
+
+```powershell
+ismyvpnon -Banner -Message 'Tekken is starting. Turn the VPN off first.'
+```
+
+## Make it your own
+
+| What | How |
+| --- | --- |
+| Say something else | `ismyvpnon -Banner -Say 'Turn it off, you absolute muppet'` |
+| Use a different voice | `ismyvpnon -Banner -Voice Hazel` (British). Try `David` or `Zira` (American) |
+| No sound, banner only | `ismyvpnon -Banner -Silent` |
+| Change the banner text | `ismyvpnon -Banner -Message 'Your text here'` |
+
+### Games installed somewhere else
+
+If you have games outside Steam, Epic or GOG, tell the watcher where they are. Create a file called `gamewatch.json` in `%LOCALAPPDATA%\ismyvpnon`:
 
 ```json
 {
@@ -51,3 +85,54 @@ To watch other folders or ignore a program, create `gamewatch.json` next to the 
     "IntervalSeconds": 3
 }
 ```
+
+- `GameFolders`: extra folders that contain games (one folder per game inside).
+- `Exclude`: programs in those folders that aren't games.
+- `IntervalSeconds`: how often to check (default 3).
+
+To see which folders are watched, run `gamewatch -ListFolders`.
+
+## Turn it off
+
+| What | How (in PowerShell 7) |
+| --- | --- |
+| Stop it for now | `gamewatch -Stop` (it starts again next time you sign in) |
+| Stop it starting at sign-in | `gamewatch -UninstallStartup` |
+| Start it at sign-in again | `gamewatch -InstallStartup` |
+
+### Uninstall
+
+Paste this into PowerShell:
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/TheMasterPrawn/ismyvpnon/main/install.ps1))) -Uninstall
+```
+
+It stops the watcher, removes it from sign-in and deletes its files.
+
+## Troubleshooting
+
+**I can't see the banner over my game.**
+Games in *exclusive fullscreen* draw over everything, so you'll only hear the voice. Set the game to **borderless** or **windowed fullscreen** in its display settings.
+
+**My VPN isn't detected.**
+Run `ismyvpnon` with the VPN on. Look at the `Interface` and `Description` it shows, then add a word from either one:
+
+```powershell
+ismyvpnon -Pattern 'MyVPN'
+```
+
+Then [open an issue](https://github.com/TheMasterPrawn/ismyvpnon/issues) with that name so it can be added for everyone.
+
+**No voice.**
+Check your volume and that Windows has a text-to-speech voice (Settings > Time & language > Speech). If speech isn't available, it plays a Windows warning sound instead.
+
+**`ismyvpnon` isn't recognised.**
+Open a new PowerShell 7 window after installing. It doesn't work in the older Windows PowerShell (the blue one); use PowerShell 7 (`pwsh`).
+
+## How it works
+
+- **ismyvpnon.ps1** asks Windows which network connection your internet traffic uses. If it's a VPN, the VPN is on. A VPN app that's open but not connected counts as off.
+- **gamewatch.ps1** runs hidden in the background and notices programs starting from your game folders. While a game runs, it checks the VPN every few seconds and shows the banner if needed. It uses almost no CPU.
+
+It's two plain PowerShell scripts: no services, no admin rights, and nothing sent anywhere.

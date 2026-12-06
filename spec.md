@@ -43,3 +43,13 @@ I want a script that checks if a game is run, ask me questions about the state o
 - `-InstallStartup` / `-UninstallStartup` add or remove a shortcut that starts the watcher hidden at sign-in.
 - `-Stop` stops a running watcher and any banner it is showing.
 - Only one watcher runs at a time.
+
+## Install
+
+### Implemented: install.ps1
+
+- One-line install from any PowerShell window, including Windows PowerShell 5.1: `irm https://raw.githubusercontent.com/TheMasterPrawn/ismyvpnon/main/install.ps1 | iex`
+- Checks for PowerShell 7 and offers to install it with winget.
+- Downloads the scripts to `%LOCALAPPDATA%\ismyvpnon`, adds that folder to the user PATH (keeping the existing PATH entries and value type as they are), sets up start at sign-in and starts the watcher. Stops any watcher already running first.
+- Running it again updates; `gamewatch.json` is kept. `-Uninstall` removes everything it added.
+- The README is written for non-technical users.

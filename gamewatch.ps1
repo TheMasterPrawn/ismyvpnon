@@ -76,7 +76,7 @@ if ($InstallStartup) {
     # Prefer pwsh from PATH: the running process's path can include a version
     # number (Microsoft Store installs) that changes when PowerShell updates.
     $shortcut.TargetPath = (Get-Command pwsh -ErrorAction SilentlyContinue).Source ?? $pwsh
-    $shortcut.Arguments = "-NoProfile -WindowStyle Hidden -File `"$PSCommandPath`""
+    $shortcut.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`""
     $shortcut.WorkingDirectory = $PSScriptRoot
     $shortcut.WindowStyle = 7   # minimized
     $shortcut.Save()
@@ -200,7 +200,7 @@ $bannerProcess = $null
 
 function Start-Banner([string[]]$names) {
     $message = "$($names -join ', ') is running. Turn the VPN off to avoid extra latency." -replace '"', "'"
-    $arguments = "-NoProfile -WindowStyle Hidden -File `"$vpnCheck`" -Banner " +
+    $arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$vpnCheck`" -Banner " +
                  "-IntervalSeconds $interval -Message `"$message`""
     $script:bannerProcess = Start-Process $pwsh -ArgumentList $arguments -WindowStyle Hidden -PassThru
     $null = $script:bannerProcess.Handle   # keep a handle so the exit code can be read later
