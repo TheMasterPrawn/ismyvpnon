@@ -12,6 +12,8 @@
       2. Downloads ismyvpnon.ps1 and gamewatch.ps1 to %LOCALAPPDATA%\ismyvpnon.
       3. Adds that folder to your PATH, so you can run ismyvpnon from anywhere.
       4. Makes the game watcher start when you sign in, and starts it now.
+         It shows an icon in the system tray.
+      5. Adds "Is my VPN on" to the Start menu, to start it again after Exit.
 
     Run it again to update. Your gamewatch.json settings are kept.
 
@@ -77,6 +79,20 @@ function Set-UserPath([bool]$add) {
     $env:Path = $session -join ';'
 }
 
+# A Start menu shortcut that starts the watcher, for after you choose Exit in its tray menu.
+$startMenuShortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Is my VPN on.lnk'
+
+function New-StartMenuShortcut([string]$pwsh) {
+    $shell = New-Object -ComObject WScript.Shell
+    $shortcut = $shell.CreateShortcut($startMenuShortcut)
+    $shortcut.TargetPath = $pwsh
+    $shortcut.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}"' -f (Join-Path $installDir 'gamewatch.ps1')
+    $shortcut.WorkingDirectory = $installDir
+    $shortcut.WindowStyle = 7   # minimized
+    $shortcut.Description = 'Warns you when you play a game with your VPN on'
+    $shortcut.Save()
+}
+
 #region Uninstall
 
 if ($Uninstall) {
@@ -87,6 +103,8 @@ if ($Uninstall) {
     Invoke-GameWatch $pwsh '-UninstallStartup'
     $shortcut = Join-Path ([Environment]::GetFolderPath('Startup')) 'gamewatch.lnk'
     Remove-Item $shortcut -ErrorAction SilentlyContinue
+    Write-Step 'Removing it from the Start menu'
+    Remove-Item $startMenuShortcut -ErrorAction SilentlyContinue
     Write-Step 'Removing it from PATH'
     Set-UserPath $false
     Write-Step "Deleting $installDir"
@@ -155,13 +173,18 @@ Start-Process -FilePath $pwsh -WindowStyle Hidden -ArgumentList (
     '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}"' -f (Join-Path $installDir 'gamewatch.ps1'))
 Write-Done 'Running in the background.'
 
+# 5. Start menu
+Write-Step 'Adding "Is my VPN on" to the Start menu'
+New-StartMenuShortcut $pwsh
+
 Write-Host ''
 Write-Host 'ismyvpnon is installed.' -ForegroundColor Green
 Write-Host ''
-Write-Host 'Start a game with your VPN on and a banner will warn you. To see the banner now,'
-Write-Host 'open a new PowerShell 7 window and run:'
+Write-Host 'Start a game with your VPN on and a banner will warn you.'
 Write-Host ''
-Write-Host '    ismyvpnon -TestBanner' -ForegroundColor Yellow
+Write-Host 'Look for the green game controller icon in the system tray, next to the clock. If you'
+Write-Host 'can''t see it, click the ^ arrow. Right-click it to pause watching, show a test banner, or exit.'
+Write-Host 'After Exit, start it again from the Start menu: "Is my VPN on".'
 Write-Host ''
 
 #endregion

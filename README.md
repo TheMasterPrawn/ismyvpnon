@@ -23,14 +23,40 @@ That's it. The installer:
 - checks you have PowerShell 7 and offers to install it if you don't
 - puts the tool in `%LOCALAPPDATA%\ismyvpnon`
 - starts it now, and every time you sign in to Windows
+- adds **Is my VPN on** to the Start menu
 
 To update, run the same line again. Your settings are kept.
 
 **Needs:** Windows 10 or 11.
 
+## After installing: the tray icon
+
+While it's running, a round **game controller** icon sits in the system tray, next to the clock.
+
+**Can't see it?** Windows hides new tray icons at first. Click the **^** arrow next to the clock and it'll be there. To keep it always visible, drag it from there onto the taskbar, or turn it on in **Settings > Personalisation > Taskbar > Other system tray icons**.
+
+The colour tells you what it's doing:
+
+| Icon | Meaning |
+| --- | --- |
+| Green | Watching for games. All good. |
+| Red | You're playing with the VPN on. |
+| Grey | Paused. It isn't watching. |
+
+Hover over it to see what it's doing. **Right-click** it for the menu:
+
+| Menu item | What it does |
+| --- | --- |
+| **Watching for games** | Untick to pause, tick to carry on. Useful when you *want* the VPN on while you play. |
+| **Show test banner** | Shows the banner and plays the voice, so you know what to expect. |
+| **Start when I sign in** | Untick if you'd rather start it yourself. |
+| **Exit** | Closes it completely. |
+
+**Turned it off with Exit?** Start it again from the Start menu: search for **Is my VPN on**. Pausing only lasts until it restarts, so it's always watching after you sign in.
+
 ## Try it
 
-Open a new **PowerShell 7** window (Start, type `pwsh`) and run:
+Right-click the tray icon and choose **Show test banner**. Or open a new **PowerShell 7** window (Start, type `pwsh`) and run:
 
 ```powershell
 ismyvpnon -TestBanner
@@ -94,11 +120,15 @@ To see which folders are watched, run `gamewatch -ListFolders`.
 
 ## Turn it off
 
-| What | How (in PowerShell 7) |
-| --- | --- |
-| Stop it for now | `gamewatch -Stop` (it starts again next time you sign in) |
-| Stop it starting at sign-in | `gamewatch -UninstallStartup` |
-| Start it at sign-in again | `gamewatch -InstallStartup` |
+The easiest way is the tray icon menu (see [above](#after-installing-the-tray-icon)). You can do the same from PowerShell 7:
+
+| What | Tray menu | PowerShell 7 |
+| --- | --- | --- |
+| Pause for a while | Untick **Watching for games** | |
+| Stop it for now | **Exit** | `gamewatch -Stop` |
+| Start it again | Start menu: **Is my VPN on** | |
+| Stop it starting at sign-in | Untick **Start when I sign in** | `gamewatch -UninstallStartup` |
+| Start it at sign-in again | Tick **Start when I sign in** | `gamewatch -InstallStartup` |
 
 ### Uninstall
 
@@ -108,7 +138,7 @@ Paste this into PowerShell:
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/TheMasterPrawn/ismyvpnon/main/install.ps1))) -Uninstall
 ```
 
-It stops the watcher, removes it from sign-in and deletes its files.
+It stops the watcher, removes it from sign-in and the Start menu, and deletes its files.
 
 ## Troubleshooting
 
@@ -133,6 +163,6 @@ Open a new PowerShell 7 window after installing. It doesn't work in the older Wi
 ## How it works
 
 - **ismyvpnon.ps1** asks Windows which network connection your internet traffic uses. If it's a VPN, the VPN is on. A VPN app that's open but not connected counts as off.
-- **gamewatch.ps1** runs hidden in the background and notices programs starting from your game folders. While a game runs, it checks the VPN every few seconds and shows the banner if needed. It uses almost no CPU.
+- **gamewatch.ps1** runs in the background, with just its tray icon showing, and notices programs starting from your game folders. While a game runs, it checks the VPN every few seconds and shows the banner if needed. It uses almost no CPU.
 
 It's two plain PowerShell scripts: no services, no admin rights, and nothing sent anywhere.

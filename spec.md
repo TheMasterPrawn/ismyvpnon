@@ -53,3 +53,14 @@ I want a script that checks if a game is run, ask me questions about the state o
 - Downloads the scripts to `%LOCALAPPDATA%\ismyvpnon`, adds that folder to the user PATH (keeping the existing PATH entries and value type as they are), sets up start at sign-in and starts the watcher. Stops any watcher already running first.
 - Running it again updates; `gamewatch.json` is kept. `-Uninstall` removes everything it added.
 - The README is written for non-technical users.
+
+## Tray icon
+
+### Implemented
+
+- While running, gamewatch shows a round game controller icon in the system tray (a controller, not a V, so it isn't confused with Proton VPN's icon): green = watching, red = a game is running with the VPN on, grey = paused. Hovering shows the current state.
+- Right-click menu: **Watching for games** (untick to pause, tick to resume), **Show test banner**, **Start when I sign in** (adds or removes the startup shortcut), **Exit**.
+- `-Stop` and **Exit** close the watcher gracefully through a named signal, so the tray icon and any banner go with it. Older watchers without the signal are closed by force.
+- Starting a second copy shows a notification that it is already running, then exits.
+- The installer adds an **Is my VPN on** Start menu shortcut to start it again after Exit; uninstall removes it.
+- Pausing lasts until the watcher restarts.

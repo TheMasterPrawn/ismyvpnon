@@ -12,6 +12,10 @@
     The banner closes by itself when you turn the VPN off or close the game.
     Dismiss hides it until the game closes or the VPN goes off and on again.
 
+    While it runs, an icon in the system tray shows what it is doing. Right-click
+    it to pause or resume watching, show a test banner, choose whether it starts
+    when you sign in, or exit.
+
     Game folders are found automatically for Steam, Epic Games and GOG.
     Add others, and programs to ignore, in gamewatch.json next to this script:
 
@@ -68,9 +72,13 @@ $configPath   = Join-Path $PSScriptRoot 'gamewatch.json'
 $shortcutPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'gamewatch.lnk'
 $pwsh         = (Get-Process -Id $PID).Path
 
+# Named signals other copies of this script use to talk to the running watcher.
+$stopSignalName = 'Local\ismyvpnon-gamewatch-stop'
+$showSignalName = 'Local\ismyvpnon-gamewatch-show'
+
 #region Start at sign-in
 
-if ($InstallStartup) {
+function Install-Startup {
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut($shortcutPath)
     # Prefer pwsh from PATH: the running process's path can include a version
@@ -80,12 +88,20 @@ if ($InstallStartup) {
     $shortcut.WorkingDirectory = $PSScriptRoot
     $shortcut.WindowStyle = 7   # minimized
     $shortcut.Save()
+}
+
+function Uninstall-Startup {
+    Remove-Item $shortcutPath -ErrorAction SilentlyContinue
+}
+
+if ($InstallStartup) {
+    Install-Startup
     "gamewatch will start when you sign in. Shortcut: $shortcutPath"
     return
 }
 
 if ($UninstallStartup) {
-    Remove-Item $shortcutPath -ErrorAction SilentlyContinue
+    Uninstall-Startup
     'gamewatch will no longer start when you sign in.'
     return
 }
@@ -95,17 +111,34 @@ if ($UninstallStartup) {
 #region Stop
 
 if ($Stop) {
-    $all = Get-CimInstance Win32_Process -Filter "Name = 'pwsh.exe'"
-    $watchers = @($all | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match 'gamewatch\.ps1' })
+    $findWatchers = {
+        Get-CimInstance Win32_Process -Filter "Name = 'pwsh.exe'" |
+            Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match 'gamewatch\.ps1' }
+    }
+    $watchers = @(& $findWatchers)
     if (-not $watchers) {
         'gamewatch is not running.'
         return
     }
-    # Banners the watchers started, so none is left on screen.
-    $banners = @($all | Where-Object { $_.ParentProcessId -in $watchers.ProcessId -and $_.CommandLine -match '-Banner' })
-    foreach ($process in $watchers + $banners) {
-        Stop-Process -Id $process.ProcessId -ErrorAction SilentlyContinue
+
+    # Ask the watcher to close itself, so its tray icon and banner go too.
+    $signal = $null
+    if ([System.Threading.EventWaitHandle]::TryOpenExisting($stopSignalName, [ref]$signal)) {
+        $null = $signal.Set()
+        $deadline = (Get-Date).AddSeconds(5)
+        while ((Get-Date) -lt $deadline -and @(& $findWatchers).Count -gt 0) { Start-Sleep -Milliseconds 200 }
     }
+
+    # Anything still running (an older version, or one not responding) is closed by force.
+    $left = @(& $findWatchers)
+    if ($left) {
+        $banners = @(Get-CimInstance Win32_Process -Filter "Name = 'pwsh.exe'" |
+            Where-Object { $_.ParentProcessId -in $left.ProcessId -and $_.CommandLine -match '-Banner' })
+        foreach ($process in $left + $banners) {
+            Stop-Process -Id $process.ProcessId -ErrorAction SilentlyContinue
+        }
+    }
+
     'gamewatch stopped.'
     if (Test-Path $shortcutPath) {
         'It will start again when you sign in. To stop that too, run: ./gamewatch.ps1 -UninstallStartup'
@@ -198,11 +231,14 @@ function Write-Log([string]$message) {
 
 $bannerProcess = $null
 
+function Start-PwshHidden([string]$arguments) {
+    Start-Process $pwsh -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden $arguments" `
+        -WindowStyle Hidden -PassThru
+}
+
 function Start-Banner([string[]]$names) {
     $message = "$($names -join ', ') is running. Turn the VPN off to avoid extra latency." -replace '"', "'"
-    $arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$vpnCheck`" -Banner " +
-                 "-IntervalSeconds $interval -Message `"$message`""
-    $script:bannerProcess = Start-Process $pwsh -ArgumentList $arguments -WindowStyle Hidden -PassThru
+    $script:bannerProcess = Start-PwshHidden "-File `"$vpnCheck`" -Banner -IntervalSeconds $interval -Message `"$message`""
     $null = $script:bannerProcess.Handle   # keep a handle so the exit code can be read later
 }
 
@@ -216,11 +252,120 @@ function Stop-Banner {
 
 #endregion
 
+#region Tray icon
+
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+
+# Windows' built-in icon font has a game controller symbol; older systems get a plain "G".
+$installedFonts = [System.Drawing.Text.InstalledFontCollection]::new().Families.Name
+$iconFont = @('Segoe Fluent Icons', 'Segoe MDL2 Assets') | Where-Object { $_ -in $installedFonts } | Select-Object -First 1
+$iconGlyph = if ($iconFont) { [string][char]0xE7FC } else { 'G' }
+if (-not $iconFont) { $iconFont = 'Segoe UI' }
+
+# A round icon with a game controller, drawn in the given colour.
+function New-TrayIcon([string]$colour) {
+    $bitmap = [System.Drawing.Bitmap]::new(32, 32)
+    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+    $graphics.SmoothingMode = 'AntiAlias'
+    $graphics.TextRenderingHint = 'AntiAliasGridFit'
+    $graphics.Clear([System.Drawing.Color]::Transparent)
+    $graphics.FillEllipse([System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml($colour)), 0, 0, 32, 32)
+    $font = [System.Drawing.Font]::new($iconFont, 25, [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
+    $format = [System.Drawing.StringFormat]::new()
+    $format.Alignment = 'Center'
+    $format.LineAlignment = 'Center'
+    $graphics.DrawString($iconGlyph, $font, [System.Drawing.Brushes]::White, [System.Drawing.RectangleF]::new(0, 1, 32, 32), $format)
+    $graphics.Dispose()
+    [System.Drawing.Icon]::FromHandle($bitmap.GetHicon())
+}
+
+$icons = @{
+    Watching = New-TrayIcon '#2E7D32'   # green: watching, nothing wrong
+    Warning  = New-TrayIcon '#B00020'   # red: a game is running with the VPN on
+    Paused   = New-TrayIcon '#8A8A8A'   # grey: paused
+}
+
+$tray = [System.Windows.Forms.NotifyIcon]::new()
+$menu = [System.Windows.Forms.ContextMenuStrip]::new()
+
+$title = $menu.Items.Add('Is my VPN on?')
+$title.Enabled = $false
+$menu.Items.Add('-') | Out-Null
+
+$watchItem = [System.Windows.Forms.ToolStripMenuItem]::new('Watching for games')
+$watchItem.CheckOnClick = $true
+$watchItem.Checked = $true
+$watchItem.Add_Click({
+    $script:paused = -not $watchItem.Checked
+    if ($script:paused) {
+        Stop-Banner
+        $script:dismissed = $false
+        Write-Log 'Paused'
+    }
+    else {
+        Write-Log 'Resumed'
+        $script:nextCheck = Get-Date
+    }
+    Update-Tray
+})
+$menu.Items.Add($watchItem) | Out-Null
+
+$testItem = $menu.Items.Add('Show test banner')
+$testItem.Add_Click({ $null = Start-PwshHidden "-File `"$vpnCheck`" -TestBanner" })
+
+$startupItem = [System.Windows.Forms.ToolStripMenuItem]::new('Start when I sign in')
+$startupItem.CheckOnClick = $true
+$startupItem.Add_Click({
+    if ($startupItem.Checked) { Install-Startup; Write-Log 'Will start at sign-in' }
+    else { Uninstall-Startup; Write-Log 'Will not start at sign-in' }
+})
+$menu.Items.Add($startupItem) | Out-Null
+# Refresh the tick each time the menu opens, in case it was changed elsewhere.
+$menu.Add_Opening({ $startupItem.Checked = Test-Path $shortcutPath })
+
+$menu.Items.Add('-') | Out-Null
+$exitItem = $menu.Items.Add('Exit')
+$exitItem.Add_Click({ $script:exitRequested = $true })
+
+$tray.ContextMenuStrip = $menu
+
+# Show the icon and hover text for the current state.
+function Update-Tray {
+    $names = @($games.Values | Sort-Object -Unique) -join ', '
+    if ($script:paused) {
+        $tray.Icon = $icons.Paused
+        $text = 'Paused: not watching for games'
+    }
+    elseif ($script:bannerProcess) {
+        $tray.Icon = $icons.Warning
+        $text = "VPN is on while playing $names"
+    }
+    elseif ($games.Count -gt 0 -and $script:dismissed) {
+        $tray.Icon = $icons.Warning
+        $text = "VPN is on while playing $names (dismissed)"
+    }
+    elseif ($games.Count -gt 0) {
+        $tray.Icon = $icons.Watching
+        $text = "Playing $names, VPN off"
+    }
+    else {
+        $tray.Icon = $icons.Watching
+        $text = 'Watching for games'
+    }
+    $text = "Is my VPN on? $text"
+    # Windows limits the hover text to 127 characters.
+    $tray.Text = if ($text.Length -gt 127) { $text.Substring(0, 124) + '...' } else { $text }
+}
+
+#endregion
+
 #region Watch
 
 $knownPids = [System.Collections.Generic.HashSet[int]]::new()
 $games = @{}          # process id -> game name
 $dismissed = $false
+$paused = $false
+$exitRequested = $false
 $gameFolders = @()
 $foldersLoaded = [datetime]::MinValue
 
@@ -257,60 +402,86 @@ function Update-Games {
     }
 }
 
-# Only one watcher at a time.
+function Invoke-Check {
+    Update-Games
+
+    if ($games.Count -eq 0) {
+        # No game running: close any banner and start fresh next game.
+        $script:dismissed = $false
+        Stop-Banner
+    }
+    elseif ($script:bannerProcess) {
+        # The banner checks the VPN itself; just notice when it closes.
+        if ($script:bannerProcess.HasExited) {
+            if ($script:bannerProcess.ExitCode -eq 0) {
+                $script:dismissed = $true
+                Write-Log 'Banner dismissed'
+            }
+            else {
+                Write-Log 'VPN turned off; banner closed'
+            }
+            $script:bannerProcess = $null
+        }
+    }
+    elseif ($script:dismissed) {
+        # Show the banner again only after the VPN has gone off.
+        if (-not (& $vpnCheck -Quiet)) { $script:dismissed = $false }
+    }
+    else {
+        $vpn = & $vpnCheck -AsObject
+        if ($vpn.VpnOn) {
+            Start-Banner @($games.Values | Sort-Object -Unique)
+            Write-Log "VPN on ($($vpn.Interface)); banner shown"
+        }
+    }
+}
+
+# Only one watcher at a time. A second copy asks the running one to say where it is, then exits.
 $mutex = [System.Threading.Mutex]::new($false, 'Local\ismyvpnon-gamewatch')
 try { $owned = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
 if (-not $owned) {
-    Write-Host 'gamewatch is already running.'
+    $signal = $null
+    if ([System.Threading.EventWaitHandle]::TryOpenExisting($showSignalName, [ref]$signal)) { $null = $signal.Set() }
+    Write-Host 'gamewatch is already running. Look for its icon in the system tray.'
     return
 }
 
+$stopSignal = [System.Threading.EventWaitHandle]::new($false, 'AutoReset', $stopSignalName)
+$showSignal = [System.Threading.EventWaitHandle]::new($false, 'AutoReset', $showSignalName)
+
+Update-Tray
+$tray.Visible = $true
 Write-Log "Watching for games. Checking every $interval seconds. Press Ctrl+C to stop."
+
+$nextCheck = Get-Date
 try {
-    while ($true) {
-        try {
-            Update-Games
+    while (-not $exitRequested) {
+        # Keep the tray icon and its menu responsive.
+        [System.Windows.Forms.Application]::DoEvents()
 
-            if ($games.Count -eq 0) {
-                # No game running: close any banner and start fresh next game.
-                $dismissed = $false
-                Stop-Banner
-            }
-            elseif ($bannerProcess) {
-                # The banner checks the VPN itself; just notice when it closes.
-                if ($bannerProcess.HasExited) {
-                    if ($bannerProcess.ExitCode -eq 0) {
-                        $dismissed = $true
-                        Write-Log 'Banner dismissed'
-                    }
-                    else {
-                        Write-Log 'VPN turned off; banner closed'
-                    }
-                    $bannerProcess = $null
-                }
-            }
-            elseif ($dismissed) {
-                # Show the banner again only after the VPN has gone off.
-                if (-not (& $vpnCheck -Quiet)) { $dismissed = $false }
-            }
-            else {
-                $vpn = & $vpnCheck -AsObject
-                if ($vpn.VpnOn) {
-                    Start-Banner @($games.Values | Sort-Object -Unique)
-                    Write-Log "VPN on ($($vpn.Interface)); banner shown"
-                }
-            }
-        }
-        catch {
-            Write-Log "Error: $_"
+        if ($stopSignal.WaitOne(0)) { Write-Log 'Asked to stop'; break }
+        if ($showSignal.WaitOne(0)) {
+            $tray.ShowBalloonTip(5000, 'Is my VPN on?', 'Already running. Right-click the game controller icon in the system tray to pause or exit.', 'Info')
         }
 
-        Start-Sleep -Seconds $interval
+        if ((Get-Date) -lt $nextCheck) {
+            Start-Sleep -Milliseconds 100
+            continue
+        }
+        $nextCheck = (Get-Date).AddSeconds($interval)
+
+        if (-not $paused) {
+            try { Invoke-Check } catch { Write-Log "Error: $_" }
+        }
+        Update-Tray
     }
 }
 finally {
     Stop-Banner
+    $tray.Visible = $false
+    $tray.Dispose()
     $mutex.ReleaseMutex()
+    Write-Log 'Stopped'
 }
 
 #endregion
